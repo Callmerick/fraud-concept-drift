@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env*
+.DS_Store
+*.pkl
+*.pt
+*.pth
+runs/
+checkpoints/
+figures/
+data/**/*.csv
+data/*.csv
+/data/
