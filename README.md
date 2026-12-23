@@ -6,9 +6,65 @@
 
 Yinzhe Lu and Ruming Tang · *Academia Nexus Journal*, 5(3), 2026
 
-[Paper on Google Scholar](https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=KvbWpxAAAAAJ&citation_for_view=KvbWpxAAAAAJ:u-x6o8ySG0sC) · [Quick start](#quick-start) · [Study design](#study-design) · [How to run](#how-to-run) · [Simulation settings](code/driftstudy/config.py)
+[Paper on Google Scholar](https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=KvbWpxAAAAAJ&citation_for_view=KvbWpxAAAAAJ:u-x6o8ySG0sC) · [Quick start](#quick-start) · [Example results](#example-results) · [Study design](#study-design) · [Full simulation](#full-simulation)
 
-When fraud patterns change, a fast alarm may help a model recover sooner. False alarms also consume retraining resources. This study asks how monitoring policies balance those costs when the underlying classifier and retraining rule are held fixed.
+When transaction patterns shift, how quickly should a fraud model retrain? An early alarm can reduce missed fraud, but frequent false alarms make retraining expensive.
+
+**Partial replication.** Run all seven policies on one synthetic stream with a known change point. The example implements the paper’s detector thresholds, delayed labels and retraining rule. It produces a new single-seed simulation. The published multi-seed tables have not been independently reproduced.
+
+## Quick start
+
+Use **Python 3.12** from the repository root. The example runs on CPU with no external dataset, API key or GPU. It uses a synthetic profile based on Bank Account Fraud statistics. The first run calibrates the stream locally.
+
+**1. Create and activate an environment.** Choose one block.
+
+Windows PowerShell
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+macOS or Linux
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+```
+
+**2. Install the six direct dependencies, run the example and check the output.**
+
+```bash
+python -m pip install -r code/requirements-probe.txt
+python code/probe.py --dataset "Bank Account Fraud" --mode fixed --regime abrupt --seed 1
+python code/check_example.py
+```
+
+The checker reads `data/probes/fixed/Bank_Account_Fraud/abrupt-1.json`. It verifies the seven policies, selected thresholds, delay accounting, hybrid counts and normalized costs. A successful check prints:
+
+```text
+PASS: 7 policies, fixed thresholds, latency, hybrid counts and cost.
+```
+
+A pass checks internal consistency only. Inspect any calibration warning separately. Running the same command again replaces its local JSON file.
+
+## Example results
+
+One local CPU run on Linux with Python 3.12 took about 37 seconds after installation. Runtime and metrics can vary. The synthetic stream contains 48,000 transactions with an abrupt change at index 24,000. These are single-run observations, not journal averages.
+
+| Policy | Delay in transactions | Retrains | Relative cost |
+|---|---:|---:|---:|
+| Baseline | Unmonitored | 0 | 1.000 |
+| DDM | No detection | 9 | 1.177 |
+| EDDM | 5,183 | 15 | 0.575 |
+| Page-Hinkley | No detection | 0 | 1.000 |
+| ADWIN | 2,191 | 1 | 0.115 |
+| KS-WIN | 1,008 | 56 | 1.279 |
+| Hybrid | No detection | 0 | 1.000 |
+
+KS-WIN raised the first post-change alarm, but it retrained 56 times. ADWIN retrained once and had the lowest cost in this run. Cost counts missed frauds from onset until the first post-change alarm or stream end, plus five units per retrain across the monitored stream, divided by baseline misses.
+
+“No detection” means no alarm at or after the change. DDM’s nine retrains all occurred before it. The hybrid saw one ADWIN trigger and one DDM alarm, but they did not meet the confirmation rule.
 
 ## Study design
 
@@ -55,56 +111,30 @@ Read the detection share alongside latency. A low mean delay among detected chan
 - **Recovery** measures precision–recall performance after the distribution changes.
 - **Operational cost** compares the policy with the unmonitored baseline on the same stream.
 
-## Implementation scope
+## Other scenarios
 
-The version 3.0.0 simulator calibrates detector sensitivity on a separate stable stream. For example, the original calibration selected KS-WIN alpha 0.0005, while the article specifies 0.005. These settings and the treatment of missed changes affect comparisons. The fixed probe applies the detector thresholds described in the article to the current simulator. Neither mode has been verified to reproduce the published tables. No simulation results are bundled.
+Use `--dataset` with `"IEEE-CIS"`, `"Credit Card"` or `"Bank Account Fraud"`. Select `--regime abrupt`, `gradual` or `recurring` and a seed from 1 to 10. The checker above targets only the quick-start example.
 
-## Quick start
-
-From the repository root, create a Python 3.12 virtual environment.
+To isolate detector tuning, keep the same dataset, regime and seed and change the mode:
 
 ```bash
-python -m venv .venv
+python code/probe.py --dataset "Bank Account Fraud" --mode tuned --regime abrupt --seed 1
 ```
 
-Activate it with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` on macOS and Linux. Install the dependencies and inspect the available options.
+**Fixed** uses the configured detector thresholds, including KS-WIN alpha 0.005. **Tuned** selects sensitivity on a separate stable sample and can choose a different alpha. Both modes calibrate the synthetic signal and save their settings under `data/probes/<mode>/`. Check `stream_calibration.within_tolerance` before interpreting results. The Credit Card profile has fallen outside the target tolerance in local testing.
 
-```bash
-python -m pip install -r code/requirements.txt
-python code/run_all.py --help
-```
-
-### Inspect one stream
-
-Compare the same synthetic IEEE-CIS abrupt change with seed 1. The first call also calibrates the synthetic signal, which can take several minutes. Both modes use this signal.
-
-```bash
-python code/probe.py --mode fixed
-python code/probe.py --mode tuned
-```
-
-- **Fixed** bypasses detector tuning. KS-WIN uses 0.005 and ADWIN uses 0.002.
-- **Tuned** uses the same detector selection routine as the full simulation.
-- Use `--dataset "Credit Card" --regime gradual --seed 2` to change the scenario. Run `python code/probe.py --help` for all choices.
-
-Each call saves a JSON report under `data/probes/<mode>/<dataset>/<regime>-<seed>.json`. Repeating the same command replaces that report. Inspect the effective thresholds and the stable AUPRC calibration flag before comparing policies. The probe shares calibration caches with the full simulation and leaves the main result tables untouched.
-
-Hybrid counts cover the entire monitored stream. Compare ADWIN triggers and DDM alarms with confirmations to distinguish missing signals from timing mismatches. Only alarms at or after onset count toward detection. A missing latency means no post-onset alarm. The censored value records the observation limit in that case.
-
-### Tests
-
-Run five quick parameter and boundary tests without training. The broader suite includes a single simulation configuration and skips artifact checks when full results are absent.
+For five fast tests without training, run:
 
 ```bash
 python -m unittest discover -s code/tests -t code -p test_probe.py -v
-python -m unittest discover -s code/tests -t code -v
 ```
 
-## How to run the full tuned simulation
+## Full simulation
 
-To generate the streams, evaluate policies, create figures, check outputs and run tests, use the standalone mode below. It skips the optional Word manuscript comparison. Use one worker on memory-constrained machines.
+The original v3.0.0 workflow tunes detectors and reports both detected-only and horizon-censored latency. These choices can affect comparisons with the journal article. For all 630 policy evaluations and figure generation, use a **separate environment** with the full dependency list. This optional workflow is outside the quick-start check.
 
 ```bash
+python -m pip install -r code/requirements.txt
 python code/run_all.py --no-manuscript --workers 1
 ```
 

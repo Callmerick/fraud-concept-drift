@@ -18,5 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r code/requirements.txt
+      - run: python -m pip install -r code/requirements-probe.txt
       - run: python -m unittest discover -s code/tests -t code -p test_probe.py -v
+      - name: Run the README example
+        run: python code/probe.py --dataset "Bank Account Fraud" --mode fixed --regime abrupt --seed 1
+      - run: python code/check_example.py
