@@ -98,11 +98,18 @@ class Hybrid:
         self.fast = fast
         self.confirm = confirm
         self.expires = -1
+        self.triggers = self.ddm_alarms = self.confirmations = 0
 
     def update_pair(self, score: float, error: float, index: int) -> bool:
         if self.fast.update(score, index):
+            self.triggers += 1
             self.expires = index + C.CORROBORATION_WINDOW
-        if self.confirm.update(error, index) and index <= self.expires:
+        # DDM observes every delayed error, including those outside a window.
+        if not self.confirm.update(error, index):
+            return False
+        self.ddm_alarms += 1
+        if index <= self.expires:
+            self.confirmations += 1
             self.expires = -1
             return True
         return False

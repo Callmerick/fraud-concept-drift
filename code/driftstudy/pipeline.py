@@ -53,7 +53,12 @@ def _replay(stream: dict, detector_name: str, base_scores: np.ndarray, threshold
     latency = metrics.detection_latency(alarms, onset)
     lag_end = n if latency is None else onset + latency
     eval_window = slice(eval_start, min(eval_start + C.EVAL_LENGTH, n))
+    diagnostics = {}
+    if family == "hybrid":
+        diagnostics = dict(adwin_triggers=detector.triggers, ddm_alarms=detector.ddm_alarms,
+                           hybrid_confirmations=detector.confirmations)
     return {
+        **diagnostics,
         "detector": detector_name, "family": family, "latency": latency,
         "latency_censored": n - onset if latency is None else latency,
         "detected": latency is not None,
@@ -67,8 +72,11 @@ def _replay(stream: dict, detector_name: str, base_scores: np.ndarray, threshold
     }
 
 
-def run_configuration(dataset: str, regime: str, seed: int) -> list[dict]:
-    parameters = detectors.tune_sensitivity(dataset)
+def run_configuration(dataset: str, regime: str, seed: int, *,
+                      parameters: dict | None = None) -> list[dict]:
+    """Omitted parameters retain automatic tuning. An empty dict uses fixed defaults."""
+    if parameters is None:
+        parameters = detectors.tune_sensitivity(dataset)
     stream = streams.generate(dataset, regime, seed)
     model = FixedClassifier().fit(stream["history_features"][:C.INITIAL_TRAIN],
                                   stream["history_labels"][:C.INITIAL_TRAIN])
